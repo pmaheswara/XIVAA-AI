@@ -1,6 +1,11 @@
-# Lovable
+# XIVAA-AI
 
-A React app built with Vite.
+NEW BEGINNING OF THE DESIGN
+
+## Lovable Preview
+
+A React app built with Vite. The live preview is deployed to GitHub Pages:
+<https://pmaheswara.github.io/XIVAA-AI/>.
 
 ## Development
 
@@ -16,5 +21,5 @@ npm run build
 npm run preview
 ```
 
-The site is deployed to GitHub Pages from the `main` branch using the workflow in
+The site deploys to GitHub Pages from the `main` branch using
 `.github/workflows/deploy.yml`.
