@@ -19,7 +19,9 @@ Never put provider keys in frontend code or commit them to this repository.
 
 The generation pipeline uses planner, builder, and reviewer roles with the
 selected provider. Generated projects can be previewed in an isolated iframe or
-downloaded as a ZIP.
+downloaded as a ZIP. Each generation makes three model calls and uses your
+provider account's quota. The API has a per-instance request limit; add shared
+authentication and rate limiting before opening generation to a large audience.
 
 ## Local development
 
