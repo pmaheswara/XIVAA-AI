@@ -1,26 +1,30 @@
 # XIVAA-AI
 
-NEW BEGINNING OF THE DESIGN
+Lovable-style app builder with multi-agent AI generation and a sandboxed live preview.
 
-## Lovable Preview
+## Deploy to Vercel
 
-A React app built with Vite. Once GitHub Pages is enabled, the preview is available at:
-<https://pmaheswara.github.io/XIVAA-AI/>.
+Import this repository into Vercel. The Vite frontend and `/api` functions deploy
+together so provider keys remain on the server. Add at least one provider key in
+Vercel → Project Settings → Environment Variables:
 
-## Development
+| Provider | Required variable | Default model |
+| --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | `gpt-4.1-mini` |
+| Claude | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
+| Gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
 
-```sh
-npm install
-npm run dev
-```
+Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, and `GEMINI_MODEL`.
+Never put provider keys in frontend code or commit them to this repository.
 
-## Production
+The generation pipeline uses planner, builder, and reviewer roles with the
+selected provider. Generated projects can be previewed in an isolated iframe or
+downloaded as a ZIP.
 
-```sh
-npm run build
-npm run preview
-```
+## Local development
 
-The generated site is published on the `gh-pages` branch. In the repository's
-Settings → Pages, choose **Deploy from a branch**, select `gh-pages`, and use
-the `/(root)` folder.
+Run `npx vercel dev` to serve both the Vite app and API functions locally. Add
+provider keys to a local `.env.local` file (ignored by Git), or use `vercel env
+pull`. `npm run dev` alone serves only the frontend and cannot generate apps.
+
+Run `npm run build` and `npm run lint` to validate changes.

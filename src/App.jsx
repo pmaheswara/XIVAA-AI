@@ -2,15 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ChevronDown,
-  Globe2,
   Link2,
   Menu,
-  Paperclip,
   Play,
   Sparkles,
   X,
 } from 'lucide-react'
+import { strToU8, zipSync } from 'fflate'
 import './App.css'
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+const PROVIDER_OPTIONS = [
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Claude' },
+  { id: 'gemini', label: 'Gemini' },
+]
 
 const starters = [
   { icon: '◫', label: 'Landing page', prompt: 'Design a modern landing page for a creative agency' },
@@ -25,37 +31,58 @@ const templates = [
   { title: 'Fintech', type: 'Finance', className: 'green' },
 ]
 
-function getPreviewTitle(value) {
-  const title = value
-    .trim()
-    .replace(/^(please\s+)?(build|create|design|make|develop|generate)\s+(me\s+)?/i, '')
-    .replace(/^(a|an|the)\s+/i, '')
-
-  if (!title) return 'Your new app'
-
-  const sentence = title.charAt(0).toUpperCase() + title.slice(1)
-  return sentence.length > 64 ? `${sentence.slice(0, 61).trimEnd()}...` : sentence
-}
-
-function getPreviewName(value) {
-  const words = getPreviewTitle(value).replace(/[^a-z0-9\s-]/gi, '').split(/\s+/)
-  return words.slice(0, 2).join(' ') || 'New app'
+function getErrorMessage(error) {
+  if (error instanceof Error && error.message === 'Failed to fetch') {
+    return 'AI generation is not connected on this site yet. Deploy the project to Vercel and add a provider API key.'
+  }
+  return error instanceof Error ? error.message : 'Generation failed. Please try again.'
 }
 
 function App() {
   const [prompt, setPrompt] = useState('')
   const [generatedPrompt, setGeneratedPrompt] = useState('')
+  const [provider, setProvider] = useState('openai')
+  const [configuredProviders, setConfiguredProviders] = useState([])
+  const [apiAvailable, setApiAvailable] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [building, setBuilding] = useState(false)
   const [built, setBuilt] = useState(false)
+  const [generationPhase, setGenerationPhase] = useState('')
+  const [generationError, setGenerationError] = useState('')
+  const [generatedApp, setGeneratedApp] = useState(null)
+  const [outputTab, setOutputTab] = useState('preview')
+  const [activeFile, setActiveFile] = useState('src/App.jsx')
   const composerRef = useRef(null)
   const resultRef = useRef(null)
-  const buildTimerRef = useRef(null)
 
   useEffect(() => {
     document.title = 'Lovable — Build apps with AI'
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetch(`${API_BASE}/api/providers`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('AI API unavailable')
+        return response.json()
+      })
+      .then((data) => {
+        if (!active) return
+        const providers = Array.isArray(data.providers) ? data.providers : []
+        setConfiguredProviders(providers)
+        setApiAvailable(true)
+        if (providers.length) {
+          setProvider((current) => providers.some((item) => item.id === current) ? current : providers[0].id)
+        }
+      })
+      .catch(() => {
+        if (active) setApiAvailable(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   useEffect(() => {
@@ -64,28 +91,104 @@ function App() {
     }
   }, [built])
 
-  useEffect(() => () => window.clearTimeout(buildTimerRef.current), [])
-
   const openAuth = (mode = 'login') => {
     setAuthMode(mode)
     setAuthOpen(true)
   }
 
-  const startBuilding = () => {
+  const startBuilding = async () => {
     const submittedPrompt = prompt.trim()
     if (!submittedPrompt) {
       composerRef.current?.focus()
       return
     }
 
-    window.clearTimeout(buildTimerRef.current)
+    if (!apiAvailable) {
+      setGenerationError('AI generation needs the Vercel backend. This static preview does not have an AI API connected.')
+      return
+    }
+    if (!configuredProviders.some((item) => item.id === provider)) {
+      const selectedProvider = PROVIDER_OPTIONS.find((item) => item.id === provider)?.label || 'Selected provider'
+      setGenerationError(`${selectedProvider} is not configured. Add its API key in Vercel project settings.`)
+      return
+    }
+
     setGeneratedPrompt(submittedPrompt)
+    setGenerationError('')
+    setGenerationPhase('Connecting to your selected provider…')
     setBuilding(true)
     setBuilt(false)
-    buildTimerRef.current = window.setTimeout(() => {
+    try {
+      const response = await fetch(`${API_BASE}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: submittedPrompt,
+          provider,
+          existingFiles: generatedApp?.editableFiles,
+        }),
+      })
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.error || `Generation request failed (${response.status}).`)
+      }
+      if (!response.body) throw new Error('The generation stream was unavailable. Please try again.')
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let completed = false
+
+      const consumeEvents = (chunk) => {
+        for (const rawEvent of chunk.split(/\r?\n\r?\n/)) {
+          const line = rawEvent.split(/\r?\n/).find((item) => item.startsWith('data:'))
+          if (!line) continue
+          const event = JSON.parse(line.slice(5).trim())
+          if (event.type === 'phase') setGenerationPhase(event.message)
+          if (event.type === 'error') throw new Error(event.error)
+          if (event.type === 'complete') {
+            setGeneratedApp(event.result)
+            setActiveFile('src/App.jsx')
+            setOutputTab('preview')
+            setBuilt(true)
+            completed = true
+          }
+        }
+      }
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const events = buffer.split(/\r?\n\r?\n/)
+        buffer = events.pop() || ''
+        consumeEvents(events.join('\n\n'))
+      }
+      buffer += decoder.decode()
+      if (buffer.trim()) consumeEvents(buffer)
+      if (!completed) throw new Error('The generation ended before a project was returned.')
+    } catch (error) {
+      setGenerationError(getErrorMessage(error))
+      setBuilt(Boolean(generatedApp))
+    } finally {
       setBuilding(false)
-      setBuilt(true)
-    }, 900)
+      setGenerationPhase('')
+    }
+  }
+
+  const downloadProject = () => {
+    if (!generatedApp) return
+    const files = Object.fromEntries(
+      generatedApp.files.map((file) => [file.path, strToU8(file.content)]),
+    )
+    const archive = zipSync(files, { level: 6 })
+    const url = URL.createObjectURL(new Blob([archive], { type: 'application/zip' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${generatedApp.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'generated-app'}.zip`
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   return (
@@ -139,25 +242,54 @@ function App() {
                   startBuilding()
                 }
               }}
-              placeholder="Ask Lovable to build..."
+              placeholder="Describe the app you want to create..."
               aria-label="Describe what you want to build"
             />
             <div className="composer-toolbar">
               <div className="composer-tools">
-                <button type="button" aria-label="Attach file"><Paperclip size={17} /></button>
-                <button type="button" aria-label="Add text">Text</button>
-                <button type="button" aria-label="Public link"><Globe2 size={16} /> Public</button>
+                <label className="provider-picker">
+                  <span>Model</span>
+                  <select
+                    aria-label="AI provider"
+                    value={provider}
+                    onChange={(event) => setProvider(event.target.value)}
+                  >
+                    {PROVIDER_OPTIONS.map((item) => {
+                      const ready = configuredProviders.some((configured) => configured.id === item.id)
+                      return (
+                        <option value={item.id} key={item.id}>
+                          {item.label}{apiAvailable && !ready ? ' · add key' : ''}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </label>
+                <span className="agent-badge"><Sparkles size={13} /> Planner · Builder · Reviewer</span>
               </div>
               <button
                 className={prompt.trim() ? 'send-button active' : 'send-button'}
                 type="button"
                 onClick={startBuilding}
                 aria-label="Generate app"
+                disabled={building}
               >
                 {building ? <span className="spinner" /> : <ArrowRight size={18} />}
               </button>
             </div>
           </div>
+
+          {!apiAvailable && (
+            <p className="generation-notice" role="status">
+              AI generation requires the Vercel backend. Deploy this project to Vercel to enable it.
+            </p>
+          )}
+          {apiAvailable && configuredProviders.length === 0 && (
+            <p className="generation-notice" role="status">
+              Add OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY in Vercel to enable generation.
+            </p>
+          )}
+          {generationPhase && <p className="generation-phase" role="status">{generationPhase}</p>}
+          {generationError && <p className="generation-error" role="alert">{generationError}</p>}
 
           <div className="starter-row" aria-label="Prompt suggestions">
             {starters.map((starter) => (
@@ -178,28 +310,76 @@ function App() {
 
         {built && (
           <section className="build-result" aria-live="polite" ref={resultRef}>
-            <button className="close-result" type="button" onClick={() => setBuilt(false)} aria-label="Close preview">
-              <X size={16} />
-            </button>
             <div className="build-status">
-              <span><Sparkles size={15} /> Prompt preview ready</span>
+              <span><Sparkles size={15} /> Built by your AI agent team</span>
+              <button className="download-button" type="button" onClick={downloadProject}>
+                Download project
+              </button>
+            </div>
+            <div className="project-summary">
+              <div>
+                <h2>{generatedApp.name}</h2>
+                <p>{generatedApp.summary}</p>
+              </div>
+              <button className="close-result" type="button" onClick={() => setBuilt(false)} aria-label="Close project">
+                <X size={16} />
+              </button>
             </div>
             <p className="build-prompt" title={generatedPrompt}>{generatedPrompt}</p>
-            <div className="preview-window">
-              <div className="preview-sidebar">
-                <span className="preview-logo">{getPreviewName(generatedPrompt).charAt(0)}</span>
-                <i /><i /><i /><i />
+            <div className="project-toolbar">
+              <div className="workspace-tabs" role="tablist" aria-label="Generated project view">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={outputTab === 'preview'}
+                  className={outputTab === 'preview' ? 'selected' : ''}
+                  onClick={() => setOutputTab('preview')}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={outputTab === 'code'}
+                  className={outputTab === 'code' ? 'selected' : ''}
+                  onClick={() => setOutputTab('code')}
+                >
+                  Code
+                </button>
               </div>
-              <div className="preview-content">
-                <div className="preview-nav"><b>{getPreviewName(generatedPrompt)}</b><span /></div>
-                <div className="preview-hero">
-                  <small>BUILT FROM YOUR IDEA</small>
-                  <h3>{getPreviewTitle(generatedPrompt)}</h3>
-                  <p>{generatedPrompt}</p>
-                  <button type="button">Explore preview <ArrowRight size={12} /></button>
-                </div>
-              </div>
+              <span>Planner <b>→</b> Builder <b>→</b> Reviewer</span>
             </div>
+            {outputTab === 'preview' ? (
+              <iframe
+                className="generated-preview"
+                title={`${generatedApp.name} preview`}
+                sandbox="allow-scripts"
+                srcDoc={generatedApp.previewHtml}
+              />
+            ) : (
+              <div className="code-workspace">
+                <nav className="file-list" aria-label="Generated project files">
+                  {generatedApp.files.map((file) => (
+                    <button
+                      type="button"
+                      key={file.path}
+                      className={activeFile === file.path ? 'active' : ''}
+                      onClick={() => setActiveFile(file.path)}
+                    >
+                      {file.path}
+                    </button>
+                  ))}
+                </nav>
+                <pre className="code-view">
+                  <code>{generatedApp.files.find((file) => file.path === activeFile)?.content || ''}</code>
+                </pre>
+              </div>
+            )}
+            {generatedApp.features.length > 0 && (
+              <div className="generated-features">
+                {generatedApp.features.map((feature) => <span key={feature}>{feature}</span>)}
+              </div>
+            )}
           </section>
         )}
 
