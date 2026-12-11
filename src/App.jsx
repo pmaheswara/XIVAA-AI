@@ -25,18 +25,46 @@ const templates = [
   { title: 'Fintech', type: 'Finance', className: 'green' },
 ]
 
+function getPreviewTitle(value) {
+  const title = value
+    .trim()
+    .replace(/^(please\s+)?(build|create|design|make|develop|generate)\s+(me\s+)?/i, '')
+    .replace(/^(a|an|the)\s+/i, '')
+
+  if (!title) return 'Your new app'
+
+  const sentence = title.charAt(0).toUpperCase() + title.slice(1)
+  return sentence.length > 64 ? `${sentence.slice(0, 61).trimEnd()}...` : sentence
+}
+
+function getPreviewName(value) {
+  const words = getPreviewTitle(value).replace(/[^a-z0-9\s-]/gi, '').split(/\s+/)
+  return words.slice(0, 2).join(' ') || 'New app'
+}
+
 function App() {
   const [prompt, setPrompt] = useState('')
+  const [generatedPrompt, setGeneratedPrompt] = useState('')
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [building, setBuilding] = useState(false)
   const [built, setBuilt] = useState(false)
   const composerRef = useRef(null)
+  const resultRef = useRef(null)
+  const buildTimerRef = useRef(null)
 
   useEffect(() => {
     document.title = 'Lovable — Build apps with AI'
   }, [])
+
+  useEffect(() => {
+    if (built) {
+      resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [built])
+
+  useEffect(() => () => window.clearTimeout(buildTimerRef.current), [])
 
   const openAuth = (mode = 'login') => {
     setAuthMode(mode)
@@ -44,12 +72,17 @@ function App() {
   }
 
   const startBuilding = () => {
-    if (!prompt.trim()) {
+    const submittedPrompt = prompt.trim()
+    if (!submittedPrompt) {
       composerRef.current?.focus()
       return
     }
+
+    window.clearTimeout(buildTimerRef.current)
+    setGeneratedPrompt(submittedPrompt)
     setBuilding(true)
-    setTimeout(() => {
+    setBuilt(false)
+    buildTimerRef.current = window.setTimeout(() => {
       setBuilding(false)
       setBuilt(true)
     }, 900)
@@ -144,22 +177,26 @@ function App() {
         </section>
 
         {built && (
-          <section className="build-result" aria-live="polite">
+          <section className="build-result" aria-live="polite" ref={resultRef}>
             <button className="close-result" type="button" onClick={() => setBuilt(false)} aria-label="Close preview">
               <X size={16} />
             </button>
-            <div className="build-status"><span><Sparkles size={15} /> Lovable is ready</span></div>
+            <div className="build-status">
+              <span><Sparkles size={15} /> Prompt preview ready</span>
+            </div>
+            <p className="build-prompt" title={generatedPrompt}>{generatedPrompt}</p>
             <div className="preview-window">
               <div className="preview-sidebar">
-                <span className="preview-logo">N</span>
+                <span className="preview-logo">{getPreviewName(generatedPrompt).charAt(0)}</span>
                 <i /><i /><i /><i />
               </div>
               <div className="preview-content">
-                <div className="preview-nav"><b>Nova</b><span /></div>
+                <div className="preview-nav"><b>{getPreviewName(generatedPrompt)}</b><span /></div>
                 <div className="preview-hero">
-                  <small>NEW COLLECTION</small>
-                  <h3>Made for<br />every moment.</h3>
-                  <button>Explore <ArrowRight size={12} /></button>
+                  <small>BUILT FROM YOUR IDEA</small>
+                  <h3>{getPreviewTitle(generatedPrompt)}</h3>
+                  <p>{generatedPrompt}</p>
+                  <button type="button">Explore preview <ArrowRight size={12} /></button>
                 </div>
               </div>
             </div>

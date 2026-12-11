@@ -354,6 +354,17 @@
   color: #b25f68;
 }
 
+.build-prompt {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid #efede8;
+  color: #77736d;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .preview-window {
   height: 360px;
   display: grid;
@@ -426,12 +437,28 @@
 .preview-hero small { color: #9a7159; letter-spacing: 2px; }
 .preview-hero h3 {
   font-family: 'Manrope', sans-serif;
-  font-size: 42px;
+  font-size: clamp(24px, 3.2vw, 42px);
   line-height: 1;
   letter-spacing: -3px;
   margin: 10px 0 16px;
   color: #40382f;
   text-align: left;
+  max-width: 48%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.preview-hero p {
+  color: #766b5f;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 0 14px;
+  max-width: 42%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .preview-hero button {
   height: 34px;
@@ -949,6 +976,11 @@
 
   .preview-hero h3 {
     font-size: 34px;
+  }
+
+  .preview-hero h3,
+  .preview-hero p {
+    max-width: 55%;
   }
 }
 
